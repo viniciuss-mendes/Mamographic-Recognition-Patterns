@@ -91,10 +91,10 @@ data/                          the patches, and the descriptors of the original 
 
 ## About the images
 
-The patches came with the original coursework, without a record of their source. Their size and classes
-match the mammography patches of the IRMA project (RWTH Aachen University), but this was not confirmed, and
-neither were the terms of use. The licence of this repository covers the code only, **not the images**. If
-you hold rights over them, please open an issue.
+The patches were provided by the professor of the course for which the original study was made. Their size and
+classes match the mammography patches of the IRMA project (RWTH Aachen University), but this was not
+confirmed. The licence of this repository covers the code only, **not the images**. If you hold rights over
+them, please open an issue.
 
 ## History and credits
 
