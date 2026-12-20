@@ -1,11 +1,12 @@
 import numpy as np
 import pytest
-from skimage.feature import graycomatrix, graycoprops
+from skimage.feature import graycomatrix, graycoprops, local_binary_pattern
 
 from conftest import IMAGES
 from mammodensity.dataset import load_image
 from mammodensity.features import FeatureConfig, extract, intensity_features
 from mammodensity.glcm import ANGLES_DEG, cooccurrence, describe, pixel_offset, quantise
+from mammodensity.lbp import BINS, pattern_histogram
 
 PATCH = IMAGES / "3" / "p_f_right_mlo(120).png"
 
@@ -33,6 +34,24 @@ def test_agrees_with_scikit_image(distance, angle):
     np.testing.assert_allclose(describe(ours), expected, rtol=1e-9)
 
 
+@pytest.mark.parametrize("radius", [1, 2, 4])
+def test_patterns_agree_with_scikit_image(radius):
+    # Every grey is different, as the two versions settle ties in another way.
+    image = np.random.default_rng(0).permutation(128 * 128).reshape(128, 128)
+    inner = local_binary_pattern(image, 8, radius, "uniform")[radius:-radius, radius:-radius]
+    expected = np.bincount(inner.astype(int).ravel(), minlength=BINS) / inner.size
+    np.testing.assert_allclose(pattern_histogram(image, radius), expected, atol=2e-3)
+
+
+def test_patterns_of_simple_images():
+    assert pattern_histogram(np.full((9, 9), 7), 1).tolist() == [0] * 8 + [1, 0]
+    spot = np.zeros((3, 3), dtype=int)
+    spot[1, 1] = 9
+    assert pattern_histogram(spot, 1).tolist() == [1] + [0] * 9
+    with pytest.raises(ValueError, match="too small"):
+        pattern_histogram(spot, 2)
+
+
 def test_flat_patch_has_no_texture():
     flat = np.full((128, 128), 90, dtype=np.uint8)
     contrast, dissimilarity, homogeneity, energy, entropy, correlation = describe(
@@ -56,5 +75,12 @@ def test_intensity_statistics():
 
 
 def test_names_match_the_vector():
-    for config in (FeatureConfig(), FeatureConfig(texture=False), FeatureConfig(intensity=False)):
-        assert len(extract(load_image(PATCH), config)) == len(config.names)
+    for config in (
+        FeatureConfig(),
+        FeatureConfig(distances=()),
+        FeatureConfig(radii=(), intensity=False),
+    ):
+        count = len(extract(load_image(PATCH), config))
+        assert count == len(config.names) == len(config.groups)
+    with pytest.raises(ValueError):
+        FeatureConfig(distances=(), radii=(), intensity=False)

@@ -12,9 +12,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+from joblib import Parallel, delayed
 from numpy.typing import NDArray
 from PIL import Image
 
+from mammodensity.alterations import TRAINING, alter
 from mammodensity.features import FeatureConfig, extract
 from mammodensity.glcm import FloatArray, IntImage
 
@@ -37,9 +39,15 @@ class Sample:
 @dataclass(frozen=True)
 class Dataset:
     samples: list[Sample]
-    features: FloatArray
+    variants: FloatArray
+    """Patches x copies x features. The first copy is the untouched patch."""
     labels: NDArray[np.int64]
     exams: NDArray[np.str_]
+
+    @property
+    def features(self) -> FloatArray:
+        untouched: FloatArray = self.variants[:, 0]
+        return untouched
 
 
 def parse_name(path: Path) -> Sample:
@@ -69,12 +77,18 @@ def load_image(path: Path) -> IntImage:
         return np.asarray(image.convert("L"))
 
 
-def load_dataset(root: Path, config: FeatureConfig | None = None) -> Dataset:
+def load_dataset(root: Path, config: FeatureConfig | None = None, jobs: int = 1) -> Dataset:
     config = config or FeatureConfig()
     samples = list_samples(root)
+
+    def measure(path: Path) -> list[FloatArray]:
+        image = load_image(path)
+        return [extract(i, config) for i in (image, *(alter(image, a) for a in TRAINING.values()))]
+
+    rows = Parallel(n_jobs=jobs)(delayed(measure)(s.path) for s in samples)
     return Dataset(
         samples=samples,
-        features=np.array([extract(load_image(s.path), config) for s in samples]),
+        variants=np.array(rows),
         labels=np.array([s.density for s in samples]),
         exams=np.array([s.exam for s in samples]),
     )

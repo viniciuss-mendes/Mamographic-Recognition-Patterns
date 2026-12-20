@@ -2,43 +2,58 @@
 
 [![CI](https://github.com/viniciuss-mendes/Mamographic-Recognition-Patterns/actions/workflows/ci.yml/badge.svg)](https://github.com/viniciuss-mendes/Mamographic-Recognition-Patterns/actions/workflows/ci.yml)
 
-Can the texture of a small piece of a mammogram tell how dense the breast is? This study measures
-Haralick descriptors in 400 patches, classifies them in the four BI-RADS density classes, and shows how
-far the answer can be trusted.
+Can the texture of a small piece of a mammogram tell how dense the breast is? This study measures 400
+patches, answers for whole exams in the four BI-RADS density classes, and shows how far each answer can be
+trusted.
 
-**[Try it in the browser](https://viniciuss-mendes.github.io/Mamographic-Recognition-Patterns/)**. Nothing
-to install, and the images you open never leave your device.
+**[Open the site](https://viniciuss-mendes.github.io/Mamographic-Recognition-Patterns/)**. Nothing to
+install, and the images you open never leave your device.
 
 > Academic study. Not a medical device, and not for diagnosis.
 
-![A patch, its co-occurrence matrix with the descriptors, and the probability of each density class](docs/demo.png)
+![The four views of an exam, the probability of each density class and the classes that are still plausible](docs/analyse.png)
 
 ## Results
 
-| | Original (2022) | Now |
-| --- | --- | --- |
-| Patches right, of four classes | 61% (57 to 66) | **66%** (61 to 71) |
-| Exams right, when the four views answer together | not measured | **78%** (71 to 85) |
-| Right or one class away | 92% | 94% |
-| Dense (III, IV) or not (I, II) | 83% | 87% |
+| | Original (2022), one patch | Now, one patch | Now, whole exam |
+| --- | --- | --- | --- |
+| Right class, of four | 61% (57 to 66) | 66% (62 to 71) | **80%** (73 to 86) |
+| Right or one class away | 92% | 94% | 98% |
+| Dense (III, IV) or not (I, II) | 83% | 87% | 94% |
 
-In brackets, 95% intervals. Guessing gives 25%. The gain of 4.9 points has an interval from 1.6 to 8.1.
+In brackets, 95% intervals. Guessing gives 25%. With one patch the gain over the original is 5.0 points, with
+an interval from 1.5 to 8.4.
 
-- **Class I is the easy one,** with 89% right. Classes III and IV are often mistaken for each other.
-- **Texture is not everything.** Texture alone gets 63%, plain brightness alone gets 64%, and both get 66%.
+- **Radiologists do not always agree either.** The agreement of the model with the collection is 0.73
+  (Cohen's kappa, exams). Between pairs of radiologists, studies found averages of
+  [0.54](https://doi.org/10.1016/j.breast.2004.12.004) and [0.46](https://doi.org/10.1111/tbj.12443). Images
+  and class balance differ, so this gives a scale, not a contest.
+- **It knows when it is not sure.** It lists every class that is still plausible. The list holds the right one
+  in 91% of the exams, and comes down to a single class in 68%.
+- **III and IV are the hard ones.** 30% of the exams of class IV are answered as III.
+- **It stands moderate noise and blur, not strong ones.** Under noise, patches went from 37% to 66% right by
+  training on altered copies too, at the price of 1.8 points on untouched ones. Strong blur still brings it
+  down to 36%.
 - **One split proves little.** The original study reported a single random split, with 63% right. Over 1,000
   splits, the same classifier goes from 48% to 74%.
 
-![The confusion matrix, the new and the original classifier, and the accuracy of 1,000 random splits](docs/results.png)
+![Accuracy with intervals, agreement next to that of radiologists, and the confusion matrix](docs/results.png)
 
-## How it was measured
+## How it works
 
-Each exam has four patches: left and right breast, in two views each. If some of them are used for training
-and others for testing, the model may recognise the patient instead of the density. So every exam stays
-whole on one side, in 10 rounds of 5-fold cross-validation, and the penalty of the model is chosen inside
-the training part only. Intervals resample exams, not patches.
+1. Each patch becomes 68 numbers: Haralick texture at five distances, local binary patterns with three radii,
+   and brightness.
+2. A logistic regression turns them into a probability for each class. Being linear, it can be taken apart, and
+   the site shows what weighed in each answer.
+3. The views of an exam are averaged, and conformal prediction marks the plausible classes.
 
-In this collection, mixing the exams turned out to change little: 66% either way. Only measuring could tell.
+Each exam has four patches. If some were used for training and others for testing, the model could recognise
+the person instead of the density. So every exam stays whole on one side, in 10 rounds of 5-fold
+cross-validation, with the penalty chosen inside the training part only. On the site, each exam of the
+collection is answered by a model that never saw it.
+
+The [Method page](https://viniciuss-mendes.github.io/Mamographic-Recognition-Patterns/method.html) has the
+details and the references.
 
 ## Running it
 
@@ -53,34 +68,35 @@ uv run mammodensity predict "data/images/2/p_e_left_cc(12).png"
 
 | Command | |
 | --- | --- |
-| `uv run mammodensity predict FILE...` | Classifies patches of 128×128 pixels. `--json` for other programs |
+| `uv run mammodensity predict FILE...` | Classifies patches of 128×128 pixels. `--exam` gives one answer for up to four views, and `--json` is for other programs |
 | `uv run mammodensity features FILE` | Shows the descriptors of a patch |
 | `uv run mammodensity extract` | Writes the descriptors of every patch as CSV |
-| `uv run mammodensity train` | Trains and exports the model |
-| `uv run mammodensity evaluate --jobs 4` | Measures everything again, in about five minutes |
+| `uv run mammodensity train` | Trains and exports the models |
+| `uv run mammodensity evaluate --jobs 4` | Measures everything again, in about 15 minutes |
 | `uv run pytest` | Runs the tests |
 | `uv run python -m http.server` | Serves the site at <http://localhost:8000/web/> |
 
 ## How it is organised
 
 ```text
-src/mammodensity/glcm.py       co-occurrence matrices and Haralick descriptors
-src/mammodensity/features.py   a patch to 38 numbers: texture at five distances, and brightness
-src/mammodensity/dataset.py    reads the patches and recovers the exams
-src/mammodensity/model.py      logistic regression, exported as JSON
-src/mammodensity/evaluate.py   cross-validation and every number quoted here
-src/mammodensity/legacy.py     the original classifier, to compare with
-web/                           the site, in plain JavaScript, without a build step
-data/                          the patches, and the descriptors of the original study
+src/mammodensity/
+  glcm.py, lbp.py    co-occurrence matrices and local binary patterns
+  features.py        a patch to 68 numbers
+  alterations.py     noise, blur and exposure, to train and to test
+  dataset.py         reads the patches and recovers the exams
+  model.py           logistic regression, exported as JSON
+  uncertainty.py     plausible classes and calibration
+  evaluate.py        cross-validation and every number quoted here
+  legacy.py          the original classifier, to compare with
+web/                 the site, in plain JavaScript, without a build step
+data/                the patches, and the descriptors of the original study
 ```
 
-- **The model is a JSON file** with weights that Python and the browser both read. There is no server.
-- **The site computes the descriptors by itself.** The tests run the same patches through both versions and
-  fail if a probability differs by more than a billionth.
+- **The models are JSON files** with weights that Python and the browser both read. There is no server.
+- **The site does the arithmetic by itself.** The tests run the same exams through both versions and fail if a
+  probability differs by more than a billionth.
 - **The numbers on the site are not typed by hand.** It shows the report that `evaluate` writes.
-- **It says when it does not know.** Images unlike the training ones get a warning, and other sizes are
-  refused, as resizing would change the texture.
-- **The descriptors are checked against scikit-image,** in every distance and direction.
+- **The descriptors are checked against scikit-image.**
 
 ## Known limits
 
@@ -108,8 +124,9 @@ Vinicius rewrote it in 2026. Among the problems fixed:
 - The number shown as specificity was another one, worked out from the accuracy
 - It no longer ran with current versions of scikit-learn
 
-The descriptors are the work of Robert Haralick, K. Shanmugam and Its'hak Dinstein (1973).
+The texture descriptors are the work of Robert Haralick, K. Shanmugam and Its'hak Dinstein (1973), and the
+local binary patterns of Timo Ojala, Matti Pietikäinen and Topi Mäenpää (2002).
 
 ## License
 
-[MIT](LICENSE), for the code only
+[MIT](LICENSE), for the code only. The IBM Plex Sans font has [its own](web/fonts/OFL.txt)
