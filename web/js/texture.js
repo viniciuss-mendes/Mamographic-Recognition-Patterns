@@ -1,5 +1,5 @@
-// The same arithmetic as src/mammodensity/glcm.py and features.py. tests/test_browser_port.py
-// runs both on the same patches and fails if they drift apart.
+// The same arithmetic as src/mammodensity/glcm.py, lbp.py and features.py.
+// tests/test_site.py runs both on the same patches and fails if they drift apart.
 
 export const ANGLES = [0, 45, 90, 135];
 export const DESCRIPTORS = ['contrast', 'dissimilarity', 'homogeneity', 'energy', 'entropy', 'correlation'];
@@ -71,6 +71,47 @@ function textureFeatures({ pixels, width, height }, { levels, distances }) {
   });
 }
 
+const NEIGHBOURS = 8;
+const UNIT = 256;
+
+/** A position between two pixels, as the first one and the weight of the second. */
+function split(offset) {
+  const whole = Math.floor(offset + 1e-9);
+  return [whole, Math.round((offset - whole) * UNIT)];
+}
+
+/** Share of the inner pixels with each uniform local binary pattern. */
+export function patternHistogram({ pixels, width, height }, radius) {
+  const circle = Array.from({ length: NEIGHBOURS }, (_, k) => {
+    const angle = (2 * Math.PI * k) / NEIGHBOURS;
+    const [top, down] = split(-radius * Math.sin(angle));
+    const [left, right] = split(radius * Math.cos(angle));
+    const corners = [
+      [0, 0, (UNIT - down) * (UNIT - right)],
+      [0, 1, (UNIT - down) * right],
+      [1, 0, down * (UNIT - right)],
+      [1, 1, down * right],
+    ];
+    return corners
+      .filter(([, , weight]) => weight)
+      .map(([dy, dx, weight]) => ({ step: (top + dy) * width + left + dx, weight }));
+  });
+  const counts = new Array(NEIGHBOURS + 2).fill(0);
+  for (let y = radius; y < height - radius; y++) {
+    for (let x = radius; x < width - radius; x++) {
+      const at = y * width + x;
+      const centre = pixels[at] * UNIT ** 2;
+      const lighter = circle.map(
+        corners => corners.reduce((sum, { step, weight }) => sum + weight * pixels[at + step], 0) >= centre,
+      );
+      const changes = lighter.filter((value, k) => value !== lighter.at(k - 1)).length;
+      counts[changes <= 2 ? lighter.filter(Boolean).length : NEIGHBOURS + 1]++;
+    }
+  }
+  const total = (width - 2 * radius) * (height - 2 * radius);
+  return counts.map(count => count / total);
+}
+
 function intensityFeatures({ pixels }) {
   const average = values => values.reduce((sum, value) => sum + value, 0) / values.length;
   const values = Array.from(pixels);
@@ -90,7 +131,8 @@ function intensityFeatures({ pixels }) {
 /** Feature vector of one patch, in the order of the feature names of the model. */
 export function extract(patch, config) {
   return [
-    ...(config.texture ? textureFeatures(patch, config) : []),
+    ...textureFeatures(patch, config),
+    ...config.radii.flatMap(radius => patternHistogram(patch, radius)),
     ...(config.intensity ? intensityFeatures(patch) : []),
   ];
 }

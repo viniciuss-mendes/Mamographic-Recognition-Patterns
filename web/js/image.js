@@ -29,7 +29,7 @@ export function paintGrey(canvas, values) {
 }
 
 // One hue from dark to light, over the near-black of the empty cells.
-const RAMP = ['#10151c', '#0e3d7e', '#1b64be', '#338ced', '#84b9f3', '#e6f1fe'].map(hex =>
+const RAMP = ['#0d1112', '#0a3f44', '#0b6e75', '#2f9da5', '#8ad3d8', '#eafafb'].map(hex =>
   [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16)),
 );
 

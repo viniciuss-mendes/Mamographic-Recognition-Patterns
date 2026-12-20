@@ -1,5 +1,7 @@
 export const find = selector => document.querySelector(selector);
 
+export const percent = value => `${Math.round(value * 100)}%`;
+
 export function create(tag, properties = {}, ...children) {
   const element = Object.assign(document.createElement(tag), properties);
   element.append(...children);
@@ -13,10 +15,35 @@ export function draw(tag, attributes = {}, ...children) {
   return element;
 }
 
+/** Fills a table. The first cell of each row is its heading. */
+export function fillTable(table, columns, rows) {
+  const heading = (text, scope) => create('th', { scope }, text);
+  table.replaceChildren(
+    create('thead', {}, create('tr', {}, ...columns.map(column => heading(column, 'col')))),
+    create(
+      'tbody',
+      {},
+      ...rows.map(([first, ...cells]) =>
+        create('tr', {}, heading(first, 'row'), ...cells.map(cell => create('td', {}, cell))),
+      ),
+    ),
+  );
+  return table;
+}
+
+/** Fetches a file, or fails with a message that can be shown. */
+export async function load(path, problem) {
+  const response = await fetch(path).catch(() => null);
+  if (!response?.ok) throw new Error(problem);
+  return response;
+}
+
+const tooltip = create('div', { id: 'tooltip', role: 'tooltip', hidden: true });
+
 /** Shows a text next to an element, on hover and on focus. */
 export function explain(element, text) {
-  const tooltip = find('#tooltip');
   const show = () => {
+    document.body.append(tooltip);
     tooltip.textContent = text;
     tooltip.hidden = false;
     const box = element.getBoundingClientRect();

@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Accuracy, mistakes, confidence and robustness of a model that tells mammographic density from texture.">
+  <title>Results · Mammographic density from texture</title>
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="stylesheet" href="style.css">
+  <script src="js/theme.js"></script>
+  <script type="module" src="js/results.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the content</a>
+  <header class="top">
+    <p class="name">Mammographic density from texture</p>
+    <nav aria-label="Pages">
+      <a href="./">Analyse</a>
+      <a href="results.html" aria-current="page">Results</a>
+      <a href="method.html">Method</a>
+    </nav>
+    <button id="theme" type="button">Dark theme</button>
+  </header>
+
+  <main id="main">
+    <h1>Results</h1>
+    <p id="protocol" class="lead"></p>
+    <p id="error" role="alert"></p>
+
+    <div class="with-index">
+      <nav class="index" aria-label="Sections">
+        <a href="#accuracy">Accuracy</a>
+        <a href="#agreement">Agreement</a>
+        <a href="#mistakes">Mistakes</a>
+        <a href="#confidence">Confidence</a>
+        <a href="#sets">Plausible classes</a>
+        <a href="#robustness">Robustness</a>
+        <a href="#candidates">Measures</a>
+        <a href="#seeds">The original split</a>
+      </nav>
+
+      <div class="findings">
+        <section id="accuracy">
+          <div>
+            <h2>Accuracy</h2>
+            <p id="accuracy-text"></p>
+            <p class="small">Lines are 95% intervals. The dashed line is what guessing would get.</p>
+          </div>
+          <div>
+            <div id="accuracy-chart"></div>
+            <table id="accuracy-table"></table>
+          </div>
+        </section>
+
+        <section id="agreement">
+          <div>
+            <h2>Agreement</h2>
+            <p>Radiologists do not always agree on density. Kappa puts their agreement and the model’s on one scale, where 0 is chance and 1 is full agreement.</p>
+            <p class="small">Lines go from the pair that agreed least to the one that agreed most. Images and class balance differ between studies, so this gives a scale, not a contest. <a href="method.html#evaluation">Sources</a></p>
+          </div>
+          <div id="agreement-chart"></div>
+        </section>
+
+        <section id="mistakes">
+          <div>
+            <h2>Mistakes</h2>
+            <p>Of every 100 cases in a class, how many got each answer.</p>
+            <p id="confusion-text"></p>
+            <label>Count <select id="unit"><option value="exams">exams</option><option value="patches">patches</option></select></label>
+          </div>
+          <table id="confusion"></table>
+        </section>
+
+        <section id="confidence">
+          <div>
+            <h2>Confidence</h2>
+            <p id="calibration-text"></p>
+          </div>
+          <div>
+            <div id="calibration-chart"></div>
+            <details><summary>Show as a table</summary><table id="calibration-table"></table></details>
+          </div>
+        </section>
+
+        <section id="sets">
+          <div>
+            <h2>Plausible classes</h2>
+            <p id="sets-text"></p>
+          </div>
+          <table id="sets-table"></table>
+        </section>
+
+        <section id="robustness">
+          <div>
+            <h2>Robustness</h2>
+            <p id="robustness-text"></p>
+          </div>
+          <div>
+            <div id="robustness-chart"></div>
+            <details><summary>Show as a table</summary><div class="scroll"><table id="robustness-table"></table></div></details>
+          </div>
+        </section>
+
+        <section id="candidates">
+          <div>
+            <h2>Which measures help</h2>
+            <p id="candidates-text"></p>
+          </div>
+          <div>
+            <div id="candidates-chart"></div>
+            <details><summary>Show as a table</summary><table id="candidates-table"></table></details>
+          </div>
+        </section>
+
+        <section id="seeds">
+          <div>
+            <h2>One split proves little</h2>
+            <p id="seeds-text"></p>
+          </div>
+          <div>
+            <div id="seeds-chart"></div>
+            <details><summary>Show as a table</summary><table id="seeds-table"></table></details>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <p>Academic study. Not a medical device, and not for diagnosis.</p>
+    <p>By <a href="https://github.com/viniciuss-mendes">Vinicius Silva Mendes</a>. Original study, from 2022, with <a href="https://github.com/lucasbottrel">Lucas Bottrel</a>. <a href="https://github.com/viniciuss-mendes/Mamographic-Recognition-Patterns">Source code</a></p>
+  </footer>
+</body>
+</html>

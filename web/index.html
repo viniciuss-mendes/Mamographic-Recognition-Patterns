@@ -3,113 +3,96 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="How much of breast density can texture tell? Haralick descriptors computed in your browser, and an evaluation that keeps exams whole.">
+  <meta name="description" content="Tells the density of an exam from the texture of its four mammogram patches, in the browser, and says how sure it is.">
   <title>Mammographic density from texture</title>
   <link rel="icon" type="image/svg+xml" href="icon.svg">
   <link rel="stylesheet" href="style.css">
-  <script type="module" src="js/app.js"></script>
+  <script src="js/theme.js"></script>
+  <script type="module" src="js/analyse.js"></script>
 </head>
 <body>
-  <header>
-    <div>
-      <h1>Mammographic density from texture</h1>
-      <p>Can the texture of a small piece of a mammogram tell how dense the breast is? Try it, then see how far to trust it.</p>
-    </div>
-    <a href="https://github.com/viniciuss-mendes/Mamographic-Recognition-Patterns">Source code</a>
+  <a class="skip" href="#main">Skip to the content</a>
+  <header class="top">
+    <p class="name">Mammographic density from texture</p>
+    <nav aria-label="Pages">
+      <a href="./" aria-current="page">Analyse</a>
+      <a href="results.html">Results</a>
+      <a href="method.html">Method</a>
+    </nav>
+    <button id="theme" type="button">Dark theme</button>
   </header>
-  <p class="notice"><strong>Academic study.</strong> Not a medical device, and not for diagnosis.</p>
 
-  <main>
-    <section aria-labelledby="try-title">
-      <h2 id="try-title">Try it</h2>
-      <p>Density goes from I, almost all fat, to IV, extremely dense. Dense tissue can hide a tumour, so radiologists report it. Pick a patch, or open one of your own: it is read in this page and sent nowhere.</p>
-      <div class="row">
-        <div id="classes" class="switch" role="group" aria-label="Class given by the dataset"></div>
-        <button id="more" type="button">Show others</button>
-        <label class="button">Open a file<input id="file" type="file" accept="image/*"></label>
+  <main id="main">
+    <h1>Analyse an exam</h1>
+    <p class="lead">Breast density estimated from the texture of small mammogram patches.</p>
+
+    <div class="toolbar">
+      <div id="browse">
+        <label>Exam <select id="exam"></select></label>
+        <button id="previous" type="button">Previous</button>
+        <button id="next" type="button">Next</button>
       </div>
-      <div id="gallery"></div>
-      <p id="error" role="alert"></p>
+      <button id="back" type="button" hidden>Back to the collection</button>
+      <label class="button">Open your images<input id="files" type="file" accept="image/*" multiple aria-describedby="files-hint"></label>
+      <span id="files-hint" class="small">1 to 4 views of one exam, 128×128 pixels</span>
+    </div>
+    <p id="error" role="alert"></p>
 
-      <div id="result" class="panels" hidden>
-        <div class="panel">
-          <h3>1. The patch</h3>
-          <canvas id="patch" width="128" height="128" role="img" aria-label="The chosen patch"></canvas>
-          <label class="check"><input id="reduced" type="checkbox"> <span>Show the 32 greys that are measured</span></label>
-          <p id="source" class="hint"></p>
-        </div>
-        <div class="panel">
-          <h3>2. Its texture</h3>
-          <canvas id="matrix" width="32" height="32" role="img" aria-label="Co-occurrence matrix"></canvas>
-          <p class="axis hint"><span>dark</span><span>grey of a pixel and its neighbour</span><span>light</span></p>
-          <div class="row">
-            <label>Distance <select id="distance"></select></label>
-            <label>Direction <select id="angle"></select></label>
+    <div id="workspace" hidden>
+      <div class="exam">
+        <section aria-labelledby="views-title">
+          <h2 id="views-title" class="unseen">Views</h2>
+          <div id="views"></div>
+        </section>
+
+        <section aria-labelledby="answer" aria-live="polite">
+          <h2 id="answer"></h2>
+          <p id="note" class="small"></p>
+          <p id="warning" hidden></p>
+          <ul id="scale" aria-label="Probability of each class"></ul>
+          <dl class="facts">
+            <div><dt>Plausible, with 90% confidence</dt><dd id="plausible"></dd></div>
+            <div id="reference-row"><dt>Class in the collection</dt><dd id="reference"></dd></div>
+            <div><dt>Read</dt><dd id="read"></dd></div>
+          </dl>
+          <button id="save" type="button">Save result</button>
+        </section>
+      </div>
+
+      <section aria-labelledby="view-title">
+        <h2 id="view-title">Selected view: <span id="view-name"></span></h2>
+        <div class="view">
+          <div>
+            <h3>Image</h3>
+            <canvas id="patch" width="128" height="128" role="img" aria-label="Selected view, enlarged"></canvas>
+            <label class="check"><input id="reduced" type="checkbox"> Show the 32 greys that are measured</label>
           </div>
-          <p class="hint">How often two greys are neighbours. Smooth tissue stays on the diagonal, and rough tissue spreads out.</p>
-          <dl id="descriptors"></dl>
-        </div>
-        <div class="panel" aria-live="polite">
-          <h3>3. The answer</h3>
-          <p id="answer" class="answer"></p>
-          <div id="probabilities"></div>
-          <p id="warning" class="warning" hidden></p>
-          <div id="held-out">
-            <h4>Without having seen this exam</h4>
-            <p id="votes"></p>
+          <div>
+            <h3>Neighbouring greys</h3>
+            <canvas id="matrix" width="32" height="32" role="img" aria-label="Co-occurrence matrix"></canvas>
+            <div class="controls">
+              <label>Distance <select id="distance"></select></label>
+              <label>Direction <select id="angle"></select></label>
+            </div>
+            <p class="small">Dark greys at the top left. Rough tissue spreads away from the diagonal.</p>
+          </div>
+          <div>
+            <h3>What weighed in</h3>
+            <ul id="contributions"></ul>
+            <p class="small">For (right) or against (left) density <span id="weighed"></span>, compared with an average patch. <a href="method.html#measures">What is measured</a></p>
           </div>
         </div>
-      </div>
-    </section>
-
-    <section aria-labelledby="trust-title">
-      <h2 id="trust-title">How far to trust it</h2>
-      <p id="protocol"></p>
-      <div id="tiles" class="tiles"></div>
-      <div class="charts">
-        <figure class="panel">
-          <figcaption>
-            <h3>Where it goes wrong</h3>
-            <p>Of every 100 patches of a class, how many got each answer.</p>
-          </figcaption>
-          <table id="confusion" class="confusion"></table>
-          <p id="confusion-note" class="hint"></p>
-        </figure>
-        <figure class="panel">
-          <figcaption>
-            <h3>New and original classifier</h3>
-            <p>Patches answered correctly, with 95% intervals.</p>
-          </figcaption>
-          <div id="intervals"></div>
-          <p id="gain" class="hint"></p>
-        </figure>
-        <figure class="panel wide">
-          <figcaption>
-            <h3>One split proves little</h3>
-            <p id="seeds-text"></p>
-          </figcaption>
-          <div id="seeds"></div>
-          <details>
-            <summary>Show as a table</summary>
-            <table id="seeds-table"></table>
-          </details>
-        </figure>
-      </div>
-    </section>
-
-    <section aria-labelledby="limits-title">
-      <h2 id="limits-title">What this does not show</h2>
-      <ul>
-        <li>It reads a patch of 128×128 pixels, not a whole mammogram. Any other image is outside what it knows.</li>
-        <li>How it does on images from other equipment was not measured.</li>
-        <li>Exams were recovered from the file names. Four patches with the same number are more alike than chance allows, but there were no original records to confirm it.</li>
-        <li>The features were chosen while looking at the same 400 patches, so the result may be slightly optimistic.</li>
-      </ul>
-    </section>
+        <details>
+          <summary>All measures of this view</summary>
+          <div class="scroll"><table id="measures"></table></div>
+        </details>
+      </section>
+    </div>
   </main>
+
   <footer>
-    <p>By <a href="https://github.com/viniciuss-mendes">Vinicius Silva Mendes</a>. The original study, from 2022, was made with <a href="https://github.com/lucasbottrel">Lucas Bottrel</a>.</p>
+    <p>Academic study. Not a medical device, and not for diagnosis.</p>
+    <p>By <a href="https://github.com/viniciuss-mendes">Vinicius Silva Mendes</a>. Original study, from 2022, with <a href="https://github.com/lucasbottrel">Lucas Bottrel</a>. <a href="https://github.com/viniciuss-mendes/Mamographic-Recognition-Patterns">Source code</a></p>
   </footer>
-  <div id="tooltip" role="tooltip" hidden></div>
 </body>
 </html>

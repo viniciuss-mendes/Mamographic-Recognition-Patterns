@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Data, measures, model, evaluation and limits of a study of mammographic density from texture.">
+  <title>Method · Mammographic density from texture</title>
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="stylesheet" href="style.css">
+  <script src="js/theme.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the content</a>
+  <header class="top">
+    <p class="name">Mammographic density from texture</p>
+    <nav aria-label="Pages">
+      <a href="./">Analyse</a>
+      <a href="results.html">Results</a>
+      <a href="method.html" aria-current="page">Method</a>
+    </nav>
+    <button id="theme" type="button">Dark theme</button>
+  </header>
+
+  <main id="main">
+    <h1>Method</h1>
+    <p class="lead">What was measured, how the model was built and tested, and what this study cannot tell.</p>
+
+    <div class="with-index">
+      <nav class="index" aria-label="Sections">
+        <a href="#question">Question</a>
+        <a href="#data">Data</a>
+        <a href="#measures">Measures</a>
+        <a href="#model">Model</a>
+        <a href="#evaluation">Evaluation</a>
+        <a href="#uncertainty">Uncertainty</a>
+        <a href="#limits">Limits</a>
+        <a href="#references">References</a>
+      </nav>
+
+      <div class="prose">
+        <section id="question">
+          <h2>Question</h2>
+          <p>A breast is made of fat, which looks dark in a mammogram, and of glandular and connective tissue, which looks light. Dense tissue can hide a tumour, so radiologists report density in four classes, from I, almost entirely fat, to IV, extremely dense.</p>
+          <p>They do it by eye, and often disagree. This study asks how far the texture of a small patch can go in telling the class.</p>
+        </section>
+
+        <section id="data">
+          <h2>Data</h2>
+          <p>The collection has 400 patches of 128×128 pixels, 100 in each class. Each exam has four: both breasts, seen from above (CC) and from the side (MLO). The professor of the course for which the original study was made provided them.</p>
+          <p>The exams were recovered from the file names. Patches with the same number are more alike than chance allows, but there were no original records to confirm it.</p>
+        </section>
+
+        <section id="measures">
+          <h2>Measures</h2>
+          <p>Each patch becomes 68 numbers, of three families.</p>
+          <dl>
+            <dt>Haralick texture</dt>
+            <dd>A co-occurrence matrix counts how often two greys are neighbours, at a given distance. Smooth tissue stays on its diagonal, and rough tissue spreads out. Six descriptors sum it up: contrast, dissimilarity, homogeneity, energy, entropy and correlation. They are averaged over four directions, at 1, 2, 4, 8 and 16 pixels. The site calls the first two distances fine texture, and the others coarse texture. <a href="#r1">[1]</a></dd>
+            <dt>Local patterns</dt>
+            <dd>Each pixel is compared with eight neighbours on a circle, and the result tells an edge from a spot or from a flat area. The measure is how common each pattern is, with circles of 1, 2 and 4 pixels. Turning the image by 90 degrees does not change it. <a href="#r2">[2]</a> It has been used for breast density before. <a href="#r3">[3]</a></dd>
+            <dt>Brightness</dt>
+            <dd>Mean, spread, asymmetry and five percentiles of the greys.</dd>
+          </dl>
+        </section>
+
+        <section id="model">
+          <h2>Model</h2>
+          <p>A logistic regression with four classes. It is simple on purpose. With 100 exams, a support vector machine with a curved boundary did no better, and a linear model can be taken apart exactly: the bars under “What weighed in” are the answer itself, not an estimate of it.</p>
+          <p>It learns from each patch and from three copies, two with noise and one blurred, so that it depends less on the scanner. The answer for an exam is the average of its views.</p>
+          <p>Everything runs in the browser. The model is a file with numbers, and no image leaves the device.</p>
+        </section>
+
+        <section id="evaluation">
+          <h2>Evaluation</h2>
+          <p>If some views of an exam were used for training and others for testing, the model could recognise the person instead of the density. So each exam stays whole on one side, in 10 rounds of 5-fold cross-validation. The strength of the penalty is chosen inside the training part only, and the 95% intervals resample exams, not patches.</p>
+          <p>The Analyse page follows the same rule. Five models were trained, each without a fifth of the exams, and each exam is answered by the one that never saw it. Your own images are answered by a model trained on all of them.</p>
+          <p>Agreement is given as Cohen’s kappa, which discounts the agreement expected by chance: 0 is no better than chance and 1 is full agreement. Two studies measured it between radiologists. In Ciatto’s, 12 of them read 100 digitised mammograms. <a href="#r4">[4]</a> In Gard’s, 19 read 341. <a href="#r5">[5]</a> Their images and the balance between classes were different from the ones here, so the figures give a scale, not a contest.</p>
+          <p>The report follows the topics of the CLAIM checklist for artificial intelligence in medical imaging: how data was split, calibration, robustness, explanation and limits. <a href="#r6">[6]</a></p>
+        </section>
+
+        <section id="uncertainty">
+          <h2>Uncertainty</h2>
+          <p>The plausible classes come from conformal prediction. <a href="#r7">[7]</a> From the answers about exams left out of training, it works out how low the probability of the right class can be, and keeps every class above that limit. The right class is then in the list about 90% of the time, as long as the new images are like the ones of the collection. It has been studied for breast density before. <a href="#r8">[8]</a></p>
+          <p>When a measure falls outside the range seen in training, the page says so. The answer should not be trusted then.</p>
+        </section>
+
+        <section id="limits">
+          <h2>Limits</h2>
+          <ul>
+            <li>This is an academic study. It is not a medical device, and must not be used for diagnosis.</li>
+            <li>It reads patches of 128×128 pixels, not whole mammograms.</li>
+            <li>It was not tested on images from other equipment or from other people than the 100 of the collection.</li>
+            <li>The measures were chosen while looking at the same 400 patches, so the results may be slightly optimistic.</li>
+            <li>The classes of the collection were taken as right, and it is not known how many radiologists gave them.</li>
+          </ul>
+        </section>
+
+        <section id="references">
+          <h2>References</h2>
+          <ol class="references">
+            <li id="r1">Haralick, Shanmugam, Dinstein. <a href="https://doi.org/10.1109/TSMC.1973.4309314">Textural features for image classification</a>. IEEE Transactions on Systems, Man, and Cybernetics, 1973.</li>
+            <li id="r2">Ojala, Pietikäinen, Mäenpää. <a href="https://doi.org/10.1109/TPAMI.2002.1017623">Multiresolution gray-scale and rotation invariant texture classification with local binary patterns</a>. IEEE Transactions on Pattern Analysis and Machine Intelligence, 2002.</li>
+            <li id="r3">Li, Mukundan, Boyd. <a href="https://doi.org/10.3390/jimaging7100205">Novel texture feature descriptors based on multi-fractal analysis and LBP for classifying breast density in mammograms</a>. Journal of Imaging, 2021.</li>
+            <li id="r4">Ciatto et al. <a href="https://doi.org/10.1016/j.breast.2004.12.004">Categorizing breast mammographic density: intra- and interobserver reproducibility of BI-RADS density categories</a>. The Breast, 2005.</li>
+            <li id="r5">Gard et al. <a href="https://doi.org/10.1111/tbj.12443">Misclassification of BI-RADS mammographic density and implications for breast density reporting legislation</a>. The Breast Journal, 2015.</li>
+            <li id="r6">Tejani et al. <a href="https://doi.org/10.1148/ryai.240300">Checklist for Artificial Intelligence in Medical Imaging (CLAIM): 2024 update</a>. Radiology: Artificial Intelligence, 2024.</li>
+            <li id="r7">Vovk, Gammerman, Shafer. <a href="https://doi.org/10.1007/b106715">Algorithmic learning in a random world</a>. Springer, 2005.</li>
+            <li id="r8">Lu, Chang, Singh, Kalpathy-Cramer. <a href="https://arxiv.org/abs/2206.12008">Three applications of conformal prediction for rating breast density in mammography</a>. arXiv, 2022.</li>
+          </ol>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <p>Academic study. Not a medical device, and not for diagnosis.</p>
+    <p>By <a href="https://github.com/viniciuss-mendes">Vinicius Silva Mendes</a>. Original study, from 2022, with <a href="https://github.com/lucasbottrel">Lucas Bottrel</a>. <a href="https://github.com/viniciuss-mendes/Mamographic-Recognition-Patterns">Source code</a></p>
+  </footer>
+</body>
+</html>
