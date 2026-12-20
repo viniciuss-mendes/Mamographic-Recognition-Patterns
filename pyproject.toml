@@ -1,0 +1,43 @@
+[project]
+name = "mammodensity"
+version = "1.0.0"
+description = "Breast density texture study: Haralick descriptors, patient-grouped evaluation and an in-browser demo"
+readme = "README.md"
+requires-python = ">=3.12"
+authors = [{ name = "Vinicius Silva Mendes" }, { name = "Lucas Bottrel" }]
+dependencies = ["joblib>=1.4", "numpy>=2.0", "pillow>=11", "scikit-learn>=1.10"]
+
+[project.scripts]
+mammodensity = "mammodensity.cli:main"
+
+[dependency-groups]
+dev = ["mypy>=1.13", "playwright>=1.49", "pytest>=8", "ruff>=0.8", "scikit-image>=0.25"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mammodensity"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "README.md"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "PTH", "RUF", "NPY"]
+
+[tool.mypy]
+strict = true
+files = ["src"]
+
+[[tool.mypy.overrides]]
+module = ["joblib.*", "sklearn.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
