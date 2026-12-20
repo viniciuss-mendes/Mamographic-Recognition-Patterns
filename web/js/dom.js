@@ -1,0 +1,33 @@
+export const find = selector => document.querySelector(selector);
+
+export function create(tag, properties = {}, ...children) {
+  const element = Object.assign(document.createElement(tag), properties);
+  element.append(...children);
+  return element;
+}
+
+export function draw(tag, attributes = {}, ...children) {
+  const element = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+  element.append(...children);
+  return element;
+}
+
+/** Shows a text next to an element, on hover and on focus. */
+export function explain(element, text) {
+  const tooltip = find('#tooltip');
+  const show = () => {
+    tooltip.textContent = text;
+    tooltip.hidden = false;
+    const box = element.getBoundingClientRect();
+    const { width, height } = tooltip.getBoundingClientRect();
+    const left = box.left + (box.width - width) / 2;
+    tooltip.style.left = `${Math.max(4, Math.min(innerWidth - width - 4, left))}px`;
+    tooltip.style.top = `${Math.max(4, box.top - height - 6)}px`;
+  };
+  const hide = () => (tooltip.hidden = true);
+  element.addEventListener('pointerenter', show);
+  element.addEventListener('focus', show);
+  element.addEventListener('pointerleave', hide);
+  element.addEventListener('blur', hide);
+}
