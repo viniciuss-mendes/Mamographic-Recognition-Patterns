@@ -10,4 +10,4 @@ IMAGES = ROOT / "data" / "images"
 
 @pytest.fixture(scope="session")
 def data() -> Dataset:
-    return load_dataset(IMAGES)
+    return load_dataset(IMAGES, jobs=4)

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -10,19 +10,19 @@ import numpy as np
 from joblib import Parallel, delayed
 from numpy.typing import NDArray
 from sklearn.metrics import cohen_kappa_score, confusion_matrix, f1_score
-from sklearn.model_selection import GroupShuffleSplit, StratifiedGroupKFold, StratifiedKFold
+from sklearn.model_selection import GroupShuffleSplit, StratifiedKFold
 
 from mammodensity import legacy
-from mammodensity.dataset import CLASSES, VIEWS, Dataset
-from mammodensity.features import FeatureConfig
+from mammodensity.alterations import TRAINING, UNSEEN, alter
+from mammodensity.dataset import CLASSES, VIEWS, Dataset, Sample, load_image
+from mammodensity.features import FeatureConfig, extract
 from mammodensity.glcm import FloatArray
-from mammodensity.model import build_search
+from mammodensity.model import FOLDS, exam_folds, fit_classifier
+from mammodensity.uncertainty import CONFIDENCE, by_exam, calibration, conformal_report
 
 Labels = NDArray[np.int64]
-# (train features, train labels, train exams, test features) -> (predicted labels, probabilities)
-Fitter = Callable[[FloatArray, Labels, Any, FloatArray], tuple[Labels, FloatArray | None]]
-
-FOLDS = 5
+# (training features, labels, exams) -> a fitted classifier
+Fitter = Callable[[FloatArray, Labels, Any], Any]
 
 
 @dataclass(frozen=True)
@@ -33,33 +33,8 @@ class CrossValidation:
     probabilities: FloatArray | None
 
 
-def fit_current(
-    x: FloatArray, y: Labels, exams: Any, x_test: FloatArray
-) -> tuple[Labels, FloatArray]:
-    search = build_search(y, exams, x).fit(x, y)
-    probabilities = search.predict_proba(x_test)
-    return np.array(CLASSES)[probabilities.argmax(axis=1)], probabilities
-
-
-def fit_legacy(x: FloatArray, y: Labels, exams: Any, x_test: FloatArray) -> tuple[Labels, None]:
-    return legacy.build_classifier().fit(x, y).predict(x_test), None
-
-
-def _one_repeat(
-    x: FloatArray, y: Labels, exams: Any, fit: Fitter, seed: int, grouped: bool
-) -> tuple[Labels, FloatArray | None]:
-    predicted = np.zeros(len(y), dtype=np.int64)
-    probabilities = np.zeros((len(y), len(CLASSES)))
-    has_scores = False
-    splitter = StratifiedGroupKFold if grouped else StratifiedKFold
-    folds = splitter(FOLDS, shuffle=True, random_state=seed).split(x, y, exams if grouped else None)
-    for train, test in folds:
-        labels, scores = fit(x[train], y[train], exams[train], x[test])
-        predicted[test] = labels
-        if scores is not None:
-            probabilities[test] = scores
-            has_scores = True
-    return predicted, probabilities if has_scores else None
+def fit_legacy(x: FloatArray, y: Labels, exams: Any) -> Any:
+    return legacy.build_classifier().fit(x, y)
 
 
 def cross_validate(
@@ -68,16 +43,43 @@ def cross_validate(
     exams: Any,
     fit: Fitter,
     repeats: int,
+    tests: Sequence[FloatArray],
     *,
     grouped: bool = True,
     jobs: int = 1,
-) -> CrossValidation:
-    """Repeated stratified CV. ``grouped=False`` reproduces the leak on purpose."""
-    runs = Parallel(n_jobs=jobs)(
-        delayed(_one_repeat)(x, y, exams, fit, seed, grouped) for seed in range(repeats)
-    )
-    scores = [s for _, s in runs if s is not None]
-    return CrossValidation(np.array([p for p, _ in runs]), np.array(scores) if scores else None)
+) -> list[CrossValidation]:
+    """Repeated stratified CV, with one result for each table of ``tests``.
+
+    The tables hold the same patches as ``x``, as they are or altered.
+    ``grouped=False`` reproduces the leak on purpose.
+    """
+
+    def repeat(seed: int) -> tuple[Labels, FloatArray | None]:
+        if grouped:
+            folds = exam_folds(y, exams, seed)
+        else:
+            splitter = StratifiedKFold(FOLDS, shuffle=True, random_state=seed)
+            folds = list(splitter.split(x, y))
+        predicted = np.zeros((len(tests), len(y)), dtype=np.int64)
+        probabilities = np.zeros((len(tests), len(y), len(CLASSES)))
+        scored = False
+        for train, test in folds:
+            classifier = fit(x[train], y[train], exams[train])
+            scored = hasattr(classifier, "predict_proba")
+            for i, table in enumerate(tests):
+                predicted[i, test] = classifier.predict(table[test])
+                if scored:
+                    probabilities[i, test] = classifier.predict_proba(table[test])
+        return predicted, probabilities if scored else None
+
+    runs = Parallel(n_jobs=jobs)(delayed(repeat)(seed) for seed in range(repeats))
+    return [
+        CrossValidation(
+            np.array([predicted[i] for predicted, _ in runs]),
+            None if runs[0][1] is None else np.array([scores[i] for _, scores in runs]),
+        )
+        for i in range(len(tests))
+    ]
 
 
 def bootstrap_interval(
@@ -108,9 +110,8 @@ def summarise(y: Labels, exams: Any, cv: CrossValidation) -> dict[str, Any]:
         "accuracy": float(hits.mean()),
         "accuracyInterval": bootstrap_interval(hits.mean(axis=0), exams, y),
         "macroF1": float(np.mean([f1_score(y, p, average="macro") for p in cv.predicted])),
-        "weightedKappa": float(
-            np.mean([cohen_kappa_score(y, p, weights="quadratic") for p in cv.predicted])
-        ),
+        "kappa": float(np.mean([cohen_kappa_score(y, p) for p in cv.predicted])),
+        "denseKappa": float(np.mean([cohen_kappa_score(y >= 3, p >= 3) for p in cv.predicted])),
         "withinOneClass": float((np.abs(cv.predicted - y) <= 1).mean()),
         "denseVsNonDense": float(((cv.predicted >= 3) == (y >= 3)).mean()),
         "recall": [float(v) for v in matrix.diagonal() / matrix.sum(axis=1)],
@@ -119,33 +120,13 @@ def summarise(y: Labels, exams: Any, cv: CrossValidation) -> dict[str, Any]:
     }
 
 
-def exam_accuracy(y: Labels, exams: Any, probabilities: FloatArray) -> dict[str, Any]:
-    """Accuracy when the four views of an exam are averaged into a single answer."""
-    names, first = np.unique(exams, return_index=True)
-    truth = y[first]
-    hits = np.array(
-        [
-            [
-                CLASSES[p[exams == n].mean(axis=0).argmax()] == t
-                for n, t in zip(names, truth, strict=True)
-            ]
-            for p in probabilities
-        ],
-        dtype=np.float64,
-    )
-    return {
-        "exams": len(names),
-        "accuracy": float(hits.mean()),
-        "accuracyInterval": bootstrap_interval(hits.mean(axis=0), names, truth),
-    }
-
-
-def votes_per_patch(data: Dataset, cv: CrossValidation) -> dict[str, str]:
-    """How often each class was the answer while the exam of the patch was left out."""
-    return {
-        f"{sample.density}/{sample.path.name}": " ".join(str((votes == c).sum()) for c in CLASSES)
-        for sample, votes in zip(data.samples, cv.predicted.T, strict=True)
-    }
+def summarise_exams(y: Labels, exams: Any, cv: CrossValidation) -> dict[str, Any]:
+    """The same metrics when the four views of an exam are averaged into a single answer."""
+    assert cv.probabilities is not None
+    names = np.unique(exams)
+    truth = by_exam(y, exams)[:, 0]
+    averages = np.array([by_exam(p, exams).mean(axis=1) for p in cv.probabilities])
+    return summarise(truth, names, CrossValidation(averages.argmax(axis=2) + 1, averages))
 
 
 def grouping_probe(x: FloatArray, y: Labels, exams: Any, rounds: int = 2000) -> dict[str, Any]:
@@ -188,8 +169,8 @@ def legacy_study(
         return float((truth == predicted).mean())
 
     def grouped_accuracy(train: Labels, test: Labels) -> float:
-        labels, _ = fit_legacy(x[train], y[train], exams[train], x[test])
-        return float((labels == y[test]).mean())
+        classifier = fit_legacy(x[train], y[train], exams[train])
+        return float((classifier.predict(x[test]) == y[test]).mean())
 
     truth, predicted = legacy.original_split(x, y)
     parallel = Parallel(n_jobs=jobs)
@@ -216,6 +197,17 @@ def legacy_study(
     }
 
 
+def altered_tables(data: Dataset, config: FeatureConfig, jobs: int = 1) -> dict[str, FloatArray]:
+    """The features of every patch after each change of ``UNSEEN``."""
+
+    def measure(sample: Sample) -> list[FloatArray]:
+        image = load_image(sample.path)
+        return [extract(alter(image, change), config) for change in UNSEEN.values()]
+
+    rows = np.array(Parallel(n_jobs=jobs)(delayed(measure)(s) for s in data.samples))
+    return dict(zip(UNSEEN, rows.swapaxes(0, 1), strict=True))
+
+
 def evaluate(
     data: Dataset,
     config: FeatureConfig,
@@ -231,17 +223,41 @@ def evaluate(
     if not np.array_equal(legacy_y, y):
         raise ValueError("legacy table and images are not in the same order")
 
-    def run(x: FloatArray, fit: Fitter, *, grouped: bool = True) -> CrossValidation:
-        return cross_validate(x, y, exams, fit, repeats, grouped=grouped, jobs=jobs)
+    untouched = data.features
+    altered = altered_tables(data, config, jobs)
+    tables = {
+        "As it is": untouched,
+        **{name: data.variants[:, i] for i, name in enumerate(TRAINING, start=1)},
+        **altered,
+    }
 
-    current = run(data.features, fit_current)
-    old = run(legacy_x, fit_legacy)
+    def run(
+        x: FloatArray, fit: Fitter, tests: Sequence[FloatArray], *, grouped: bool = True
+    ) -> list[CrossValidation]:
+        return cross_validate(x, y, exams, fit, repeats, tests, grouped=grouped, jobs=jobs)
+
+    def accuracies(cv: CrossValidation) -> dict[str, float]:
+        return {
+            "patches": float((cv.predicted == y).mean()),
+            "exams": summarise_exams(y, exams, cv)["accuracy"],
+        }
+
+    by_table = run(data.variants, fit_classifier, list(tables.values()))
+    plain = run(data.variants[:, :1], fit_classifier, list(tables.values()))
+    current = by_table[0]
+    [old] = run(legacy_x, fit_legacy, [legacy_x])
     assert current.probabilities is not None
     gain = (current.predicted == y).mean(axis=0) - (old.predicted == y).mean(axis=0)
-    texture = np.array([not n.startswith("intensity_") for n in config.names])
+    families = np.array(config.groups)
 
-    def accuracy(x: FloatArray, fit: Fitter, *, grouped: bool = True) -> float:
-        return float((run(x, fit, grouped=grouped).predicted == y).mean())
+    def candidate(*names: str) -> dict[str, Any]:
+        columns = np.isin(families, names)
+        [cv] = run(data.variants[:, :, columns], fit_classifier, [untouched[:, columns]])
+        return {"groups": list(names), **accuracies(cv)}
+
+    def ungrouped(x: FloatArray, fit: Fitter, test: FloatArray) -> float:
+        [cv] = run(x, fit, [test], grouped=False)
+        return float((cv.predicted == y).mean())
 
     return {
         "dataset": {
@@ -249,23 +265,43 @@ def evaluate(
             "exams": len(np.unique(exams)),
             "viewsPerExam": len(VIEWS),
             "patchesPerClass": [int((y == c).sum()) for c in CLASSES],
-            "grouping": grouping_probe(data.features, y, exams),
+            "grouping": grouping_probe(untouched, y, exams),
         },
         "protocol": {"folds": FOLDS, "repeats": repeats, "groupedBy": "exam"},
         "current": {
             **summarise(y, exams, current),
-            "perExam": exam_accuracy(y, exams, current.probabilities),
-            "ungroupedAccuracy": accuracy(data.features, fit_current, grouped=False),
+            "perExam": summarise_exams(y, exams, current),
+            "ungroupedAccuracy": ungrouped(data.variants, fit_classifier, untouched),
         },
         "legacy": {
             **summarise(y, exams, old),
-            "ungroupedAccuracy": accuracy(legacy_x, fit_legacy, grouped=False),
+            "ungroupedAccuracy": ungrouped(legacy_x, fit_legacy, legacy_x),
         },
         "gain": {"mean": float(gain.mean()), "interval": bootstrap_interval(gain, exams, y)},
-        "ablation": {
-            "textureOnly": accuracy(data.features[:, texture], fit_current),
-            "intensityOnly": accuracy(data.features[:, ~texture], fit_current),
+        "candidates": [
+            candidate("Brightness"),
+            candidate("Fine texture", "Coarse texture"),
+            candidate("Local patterns"),
+            candidate("Fine texture", "Coarse texture", "Brightness"),
+            candidate("Local patterns", "Brightness"),
+            {"groups": list(dict.fromkeys(config.groups)), **accuracies(current)},
+        ],
+        "calibration": calibration(current.probabilities, y),
+        "conformal": {
+            "confidence": CONFIDENCE,
+            "reports": [
+                conformal_report(current.probabilities, y, exams, views)
+                for views in (1, len(VIEWS))
+            ],
         },
+        "robustness": [
+            {
+                "change": name,
+                "trained": name in TRAINING,
+                **accuracies(cv),
+                "withoutCopies": accuracies(before),
+            }
+            for name, cv, before in zip(tables, by_table, plain, strict=True)
+        ],
         "original": legacy_study(legacy_x, legacy_y, exams, splits, jobs),
-        "votes": votes_per_patch(data, current),
     }
